@@ -1,6 +1,6 @@
 // app.js — giao diện
 import { allLogos, saveLogo, deleteLogo, exportLibrary, exportLearning, mergeLearned, isAdmin, localLogos } from './store.js';
-import { ADMIN_HASH } from './config.js';
+import { ADMIN_HASH, BRAND } from './config.js';
 import { learnLogo, learnFromPng, relearnFromCrops, packModel, logoFromPlainBg } from './learn.js';
 import { prepareModel, removeInstance, inpaintPatch, anchorRule } from './imageops.js';
 
@@ -412,12 +412,12 @@ function drawLearn() {
   const all = [...s.boxes]; if (L.drag?.box && L.drag.i === L.cur) all.push(L.drag.box);
   const lw = Math.max(2, s.id.width / 400), fs = Math.max(14, Math.round(s.id.width / 45));
   all.forEach((b, i) => {
-    lx.lineWidth = lw; lx.strokeStyle = '#2563eb'; lx.setLineDash([lw * 4, lw * 2]);
+    lx.lineWidth = lw; lx.strokeStyle = '#e4572e'; lx.setLineDash([lw * 4, lw * 2]);
     lx.strokeRect(b.x, b.y, b.w, b.h); lx.setLineDash([]);
     if (all.length > 1 || s.boxes.length) {
       const t = String(i + 1); lx.font = `bold ${fs}px system-ui`;
       const tw = lx.measureText(t).width + fs * 0.6, ty = Math.max(0, b.y - fs * 1.3);
-      lx.fillStyle = '#2563eb'; lx.fillRect(b.x, ty, tw, fs * 1.25);
+      lx.fillStyle = '#e4572e'; lx.fillRect(b.x, ty, tw, fs * 1.25);
       lx.fillStyle = '#fff'; lx.fillText(t, b.x + fs * 0.3, ty + fs * 1.02);
     }
   });
@@ -607,15 +607,37 @@ function setSettingsOpen(open) {
   $('#batchSettings').classList.toggle('collapsed', !open);
   $('#setToggle').setAttribute('aria-expanded', String(open));
   $('#setToggle').title = open ? 'Thu gọn cài đặt' : 'Mở cài đặt';
-  $('#setAct').textContent = open ? 'Thu gọn ▲' : 'Mở cài đặt ▼';
+  $('#setAct').textContent = open ? 'Thu gọn' : 'Mở';
   $('#setSummary').classList.toggle('hidden', open);
   updateSetSummary();
 }
 $('#setToggle').onclick = () => { state.set.setOpen = state.set.setOpen === '0' ? '1' : '0'; saveSettings(); setSettingsOpen(state.set.setOpen !== '0'); };
 $('#batchSettings').addEventListener('click', () => setTimeout(updateSetSummary, 0));
 setSettingsOpen(state.set.setOpen !== '0');
-bindSeg('filter', (v) => { state.set.filter = v; renderResults(); }, state.set.filter);
+const filterSeg = bindSeg('filter', (v) => { state.set.filter = v; renderResults(); }, state.set.filter);
 bindSeg('view', (v) => { state.set.view = v; saveSettings(); renderResults(); }, state.set.view);
+// cỡ ảnh xem trước (thanh trượt) — nhớ lựa chọn
+{
+  const inp = $('#thumbSize'), saved = +localStorage.getItem('xl-thumb');
+  if (saved) inp.value = saved; else if (innerWidth < 700) inp.value = 200;
+  const apply = () => $('#results').style.setProperty('--thumb', inp.value + 'px');
+  inp.oninput = () => { apply(); localStorage.setItem('xl-thumb', inp.value); };
+  apply();
+}
+// bảng tiến độ: số ảnh theo trạng thái — bấm để lọc nhanh
+const fmtDur = (s) => (s = Math.max(0, Math.round(s))) < 60 ? `${s} giây` : `${Math.floor(s / 60)} phút ${s % 60 ? (s % 60) + ' giây' : ''}`.trim();
+function renderCounts() {
+  const c = (st) => state.results.filter((r) => st.includes(r.status)).length;
+  const items = [['ok', '✓ Đạt', c(['ok'])], ['flag', '⚠ Nghi ngờ', c(['flag', 'error'])], ['none', '○ Không thấy logo', c(['none'])], ['all', 'Tất cả', state.results.length]];
+  $('#counts').innerHTML = items.map(([k, t, n]) => `<button class="count c-${k}${state.set.filter === k ? ' on' : ''}" data-f="${k}">${t} <b>${n}</b></button>`).join('');
+  $('#counts').querySelectorAll('.count').forEach((b) => (b.onclick = () => { state.set.filter = b.dataset.f; filterSeg.set(b.dataset.f); renderResults(); }));
+  if (!state.running) {
+    const n = state.results.length, done = state.results.filter((r) => !['wait', 'run'].includes(r.status)).length;
+    $('#progTitle').textContent = !n ? 'Chưa có ảnh — thả ảnh vào để bắt đầu' : done < n ? `${n - done} ảnh đang chờ` : `Đã xong ${n} ảnh`;
+    $('#runBar').classList.toggle('done', !!n && done === n);
+  }
+}
+renderCounts();
 
 setupDrop($('#batchDrop'), addBatchFiles);
 $('#batchFiles').onchange = (e) => { addBatchFiles([...e.target.files]); e.target.value = ''; };
@@ -648,7 +670,7 @@ function updateRunBtn() {
 $('#btnClear').onclick = () => {
   if (state.running) return;
   for (const r of state.results) revokeRes(r);
-  state.results = []; renderResults(); updateRunBtn(); $('#batchStat').textContent = ''; $('#batchBar').style.width = '0';
+  state.results = []; renderResults(); updateRunBtn(); $('#batchStat').textContent = ''; $('#batchBar').style.width = '0'; renderCounts();
 };
 function revokeRes(r) { for (const k of ['uBefore', 'uAfter', 'uzBefore', 'uzAfter']) if (r[k]) URL.revokeObjectURL(r[k]); }
 
@@ -662,7 +684,7 @@ async function runBatch() {
   // AI LaMa vẽ lại vùng huy hiệu: tải mô hình (lần đầu ~200MB, sau đó lấy từ máy); lỗi/mất mạng → dùng cách nhanh
   if (s.aiFill === '1') {
     try {
-      if (!lamaReady()) await loadLama(undefined, (p, t) => ($('#batchStat').textContent = '🤖 ' + t + (p > 0 && p < 1 ? ` (${(p * 100).toFixed(0)}%)` : '')));
+      if (!lamaReady()) await loadLama(undefined, (p, t) => { $('#progTitle').textContent = 'Đang chuẩn bị AI vẽ lại (chỉ lần đầu)…'; $('#batchBar').style.width = (p > 0 && p < 1 ? p * 100 : 0) + '%'; $('#batchStat').textContent = '🤖 ' + t + (p > 0 && p < 1 ? ` (${(p * 100).toFixed(0)}%)` : ''); });
       settings.ai = true;
     } catch (err) {
       toast('Không tải được AI vẽ lại (' + err.message + ') — lần này dùng cách chép texture', 6000);
@@ -671,10 +693,13 @@ async function runBatch() {
   aiCount = 0;
   const todo = state.results.filter((r) => r.status === 'wait');
   let done = 0; const t0 = performance.now();
+  $('#runBar').classList.add('running'); $('#runBar').classList.remove('done');
   const upd = () => {
     $('#batchBar').style.width = (done / todo.length * 100).toFixed(1) + '%';
     const el = (performance.now() - t0) / 1000;
-    $('#batchStat').textContent = `${done}/${todo.length} ảnh · ${el.toFixed(0)}s` + (done ? ` · còn ~${Math.round(el / done * (todo.length - done))}s` : '') + (aiCount ? ` · 🤖 AI vẽ lại ${aiCount} vùng` : '');
+    $('#progTitle').textContent = `Đang xóa logo… ${done}/${todo.length} ảnh (${Math.round(done / todo.length * 100)}%)`;
+    $('#batchStat').textContent = `đã chạy ${fmtDur(el)}` + (done ? ` · còn khoảng ${fmtDur(el / done * (todo.length - done))} · ${(el / done).toFixed(1)} giây/ảnh` : '') + (aiCount ? ` · 🤖 AI vẽ lại ${aiCount} vùng` : '');
+    renderCounts();
   };
   upd();
   let next = 0;
@@ -695,6 +720,8 @@ async function runBatch() {
   // giới hạn số ảnh nạp vào bộ nhớ cùng lúc
   await Promise.all(Array.from({ length: nThreads + 1 }, async () => { while (next < todo.length) await one(todo[next++]); }));
   state.running = false; updateRunBtn();
+  $('#runBar').classList.remove('running');
+  { const el = (performance.now() - t0) / 1000; renderCounts(); $('#batchStat').textContent = `${todo.length} ảnh trong ${fmtDur(el)} · ${(el / Math.max(1, todo.length)).toFixed(1)} giây/ảnh` + (aiCount ? ` · 🤖 AI vẽ lại ${aiCount} vùng` : ''); }
   // tự học vị trí cố định từ những ảnh khớp rất rõ (ảnh cùng cỡ lần sau xoá đúng chỗ, kể cả khi logo chìm)
   // mỗi lần chạy là 1 lần học: nhớ vị trí cỡ ảnh mới + tinh chỉnh vị trí đã nhớ từ các ảnh khớp rõ
   let learned = 0, refined = 0;
@@ -754,11 +781,13 @@ function passFilter(r) {
 function renderResults() {
   const el = $('#results'); el.innerHTML = '';
   for (const r of state.results) { r.el = null; if (passFilter(r)) el.appendChild(renderOne(r, true)); }
+  renderCounts();
+  document.body.classList.toggle('has-results', state.results.length > 0);
 }
 function renderOne(r, fresh) {
   if (!fresh && !r.el) { if (passFilter(r)) { r.el = null; $('#results').appendChild(renderOne(r, true)); } return; }
   const d = r.el || document.createElement('div');
-  d.className = 'res' + (r.status === 'wait' || r.status === 'run' ? ' pending' : '');
+  d.className = 'res st-' + r.status + (r.status === 'wait' || r.status === 'run' ? ' pending' : '');
   const zoom = state.set.view === 'zoom' && r.uzBefore;
   const bsrc = zoom ? r.uzBefore : r.uBefore, asrc = zoom ? r.uzAfter : r.uAfter;
   const sc = r.instances?.length ? r.instances.map((i) => `${i.logo} ${i.anchored ? '📍 vị trí đã nhớ' : (i.score * 100).toFixed(0) + '%'}${i.faint ? ' · ⚠ có thể còn vết mờ quanh logo — bấm Sửa tay tô 1 lần, web sẽ nhớ' : ''}`).join(', ') : '';
@@ -782,6 +811,7 @@ function renderOne(r, fresh) {
   if (r.instances?.length) d.querySelector('.rej').onclick = () => rejectResult(r);
   if (r.blob) d.querySelector('.imgs').onclick = () => openViewer(r);
   r.el = d;
+  if (!fresh) renderCounts();
   return d;
 }
 
@@ -865,13 +895,13 @@ function vDraw() {
   else if (V.mode === 'after') { img(V.after); label('SAU', 0); }
   else if (V.mode === 'side') {
     img(V.before, 0, w / 2); img(V.after, w / 2, w / 2);
-    vx.fillStyle = '#3b82f6'; vx.fillRect(w / 2 - 1, 0, 2, h);
+    vx.fillStyle = '#f0714a'; vx.fillRect(w / 2 - 1, 0, 2, h);
     label('TRƯỚC', 0); label('SAU', w / 2);
   } else {
     const sx = Math.round(w * V.split);
     img(V.after); img(V.before, 0, sx);
     vx.fillStyle = '#fff'; vx.fillRect(sx - 1, 0, 2, h);
-    vx.beginPath(); vx.arc(sx, h / 2, 16, 0, Math.PI * 2); vx.fillStyle = '#3b82f6'; vx.fill();
+    vx.beginPath(); vx.arc(sx, h / 2, 16, 0, Math.PI * 2); vx.fillStyle = '#f0714a'; vx.fill();
     vx.fillStyle = '#fff'; vx.font = '700 14px system-ui'; vx.textAlign = 'center'; vx.fillText('⇆', sx, h / 2 + 5); vx.textAlign = 'left';
     label('TRƯỚC', 0); label('SAU', w, 'r');
   }
@@ -1074,7 +1104,7 @@ eo.addEventListener('pointermove', (e) => {
   }
   if (E.box) {
     E.box.x1 = p.x; E.box.y1 = p.y;
-    eox.clearRect(0, 0, E.W, E.H); eox.strokeStyle = '#2563eb'; eox.lineWidth = Math.max(2, 2 / E.zoom);
+    eox.clearRect(0, 0, E.W, E.H); eox.strokeStyle = '#e4572e'; eox.lineWidth = Math.max(2, 2 / E.zoom);
     eox.setLineDash([8 / E.zoom, 4 / E.zoom]);
     eox.strokeRect(Math.min(E.box.x0, E.box.x1), Math.min(E.box.y0, E.box.y1), Math.abs(E.box.x1 - E.box.x0), Math.abs(E.box.y1 - E.box.y0));
     eox.setLineDash([]);
@@ -1231,6 +1261,15 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!self.crossOriginIsolated && !state.results.length && !sessionStorage.getItem('coiReload')) { sessionStorage.setItem('coiReload', '1'); location.reload(); }
   });
+}
+// ---------- Giao diện: thương hiệu + Sáng/Tối ----------
+{
+  $('#brandName').textContent = BRAND.name; document.title = BRAND.name;
+  $('#brandMark').innerHTML = BRAND.logo ? `<img src="${BRAND.logo}" alt="">` : '◆';
+  const btn = $('#btnTheme');
+  const paint = () => { const dark = document.documentElement.dataset.theme !== 'light'; btn.textContent = dark ? '☀' : '☾'; btn.title = dark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'; document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#1a1714' : '#f6f1e9'); };
+  btn.onclick = () => { const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = t; localStorage.setItem('xl-theme', t); paint(); };
+  paint();
 }
 // ---------- Máy chủ / máy thường ----------
 // Máy chủ (mở web 1 lần bằng đường dẫn có ?quanly=<mã>) mới thấy tab Thư viện logo: dạy, sửa, xoá logo, xuất thư viện gốc.

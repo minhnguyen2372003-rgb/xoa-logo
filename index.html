@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
@@ -7,18 +7,24 @@
 <meta name="description" content="Học nhận diện logo/watermark và xóa hàng loạt, giữ nguyên chất lượng ảnh. Chạy hoàn toàn trên trình duyệt, miễn phí.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#0f172a">
+<meta name="theme-color" content="#f6f1e9">
+<link rel="preload" href="fonts/playfairdisplay-500-800-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/bevietnampro-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/style.css">
+<script>/* chọn giao diện Sáng/Tối trước khi vẽ trang (tránh nháy màu) — mặc định Sáng (nền kem) */
+document.documentElement.dataset.theme = localStorage.getItem('xl-theme') || 'light';</script>
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="dot"></span> Xóa logo hàng loạt</div>
+  <div class="brand"><span class="brand-mark" id="brandMark"></span><span class="brand-name" id="brandName">Xóa logo hàng loạt</span></div>
   <nav class="tabs" role="tablist">
-    <button class="tab active admin-only" data-tab="library" role="tab">1 · Thư viện logo</button>
-    <button class="tab" data-tab="batch" role="tab">2 · Xóa hàng loạt</button>
-    <button class="tab" data-tab="editor" role="tab">3 · Sửa tay</button>
+    <button class="tab active admin-only" data-tab="library" role="tab"><span class="ti">📚</span><span class="tl">Thư viện logo</span></button>
+    <button class="tab" data-tab="batch" role="tab"><span class="ti">⚡</span><span class="tl">Xóa hàng loạt</span></button>
+    <button class="tab" data-tab="editor" role="tab"><span class="ti">🖌</span><span class="tl">Sửa tay</span></button>
   </nav>
   <div class="status" id="appStatus"></div>
+  <button class="icon-btn" id="btnTheme" title="Đổi giao diện Sáng / Tối" aria-label="Đổi giao diện Sáng / Tối"></button>
 </header>
 
 <main>
@@ -118,15 +124,39 @@
 
 <!-- ============ XÓA HÀNG LOẠT ============ -->
 <section id="tab-batch" class="panel">
-  <div class="drop big" id="batchDrop">
-    <b>Thả ảnh (hoặc cả thư mục) vào đây — tự xóa logo ngay</b><br>
-    <label class="link">chọn ảnh<input type="file" id="batchFiles" accept="image/*" multiple hidden></label> ·
-    <label class="link">chọn thư mục<input type="file" id="batchFolder" webkitdirectory multiple hidden></label>
-    <div class="muted small">Ảnh được xử lý ngay trên máy bạn, không tải lên đâu cả.</div>
-  </div>
-  <div class="card settings" id="batchSettings">
+ <div class="batch-layout">
+  <!-- Cột trái: mọi thứ để thao tác (thả ảnh, tiến độ, lọc, cài đặt) — giống thanh công cụ ở tab Sửa tay -->
+  <aside class="batch-side" id="batchSide">
+    <div class="drop big" id="batchDrop">
+      <div class="drop-ico" aria-hidden="true">⬆</div>
+      <div class="drop-text"><div class="drop-head">Thả ảnh vào, logo tự biến mất.</div>
+      <div class="muted drop-sub">Kéo thả ảnh hoặc cả thư mục vào đây. Giữ nguyên chất lượng gốc, ảnh xử lý ngay trên máy, không tải lên đâu cả.</div>
+      <div class="drop-acts"><label class="btn primary">Chọn thư mục ảnh →<input type="file" id="batchFolder" webkitdirectory multiple hidden></label>
+      <label class="link">hoặc chọn từng ảnh<input type="file" id="batchFiles" accept="image/*" multiple hidden></label></div></div>
+    </div>
+
+    <div class="runbar card" id="runBar">
+      <div class="run-prog">
+        <div class="run-top"><b id="progTitle">Chưa có ảnh</b><span id="batchStat" class="muted small"></span></div>
+        <div class="progress big"><div id="batchBar"></div></div>
+        <div class="counts" id="counts"></div>
+      </div>
+      <div class="run-actions">
+        <button class="btn primary" id="btnRun" disabled>Xóa logo</button>
+        <button class="btn" id="btnZip" disabled>⬇ Tải tất cả (ZIP)</button>
+        <button class="btn ghost" id="btnClear">Xóa danh sách</button>
+      </div>
+    </div>
+
+    <div class="row gap filter">
+      <div class="seg" data-name="filter"><button data-v="all" class="on">Tất cả</button><button data-v="flag">Nghi ngờ</button><button data-v="none">Không thấy logo</button><button data-v="ok">Đạt</button></div>
+      <div class="seg" data-name="view"><button data-v="zoom" class="on">Cận vùng logo</button><button data-v="full">Cả ảnh</button></div>
+      <label class="size-ctl" title="Cỡ ảnh xem trước"><span aria-hidden="true">▫</span><input type="range" id="thumbSize" min="200" max="560" step="20" value="300"><span aria-hidden="true">◻</span></label>
+    </div>
+
+  <div class="card settings side" id="batchSettings">
     <button class="set-toggle" id="setToggle" aria-expanded="true">
-      <span class="chev" aria-hidden="true">▼</span> <b>⚙ Cài đặt xóa</b> <span class="muted small" id="setSummary"></span> <span class="set-act small" id="setAct">Thu gọn ▲</span>
+      <span class="chev" aria-hidden="true">⚙</span> <b class="set-title">Cài đặt xóa</b> <span class="muted small" id="setSummary"></span> <span class="set-act small" id="setAct">Thu gọn ▲</span>
     </button>
     <div class="set-body">
     <div class="opt-group"><div class="opt-label">Logo cần xóa</div><div id="batchLogos" class="chips"></div></div>
@@ -148,24 +178,14 @@
       <div class="seg" data-name="quality"><button data-v="1" class="on">100</button><button data-v="0.95">95</button><button data-v="0.9">90</button></div></div>
     </div>
   </div>
-  <div class="row between sticky">
-    <div class="row gap">
-      <button class="btn primary" id="btnRun" disabled>Xóa logo</button>
-      <button class="btn" id="btnZip" disabled>Tải tất cả (ZIP)</button>
-      <button class="btn ghost" id="btnClear">Xóa danh sách</button>
-    </div>
-    <div class="row gap">
-      <div class="progress wide"><div id="batchBar"></div></div>
-      <span id="batchStat" class="muted small"></span>
-    </div>
+  </aside>
+
+  <!-- Cột phải: chỉ có ảnh kết quả, cuộn riêng -->
+  <div class="batch-main" id="batchMain">
+    <div class="muted small" id="resultsHint" style="margin:2px 0 8px">Bấm vào ảnh bất kỳ để xem lớn và so sánh trước/sau.</div>
+    <div id="results" class="results"></div>
   </div>
-  <div class="row gap filter">
-    <div class="seg" data-name="filter"><button data-v="all" class="on">Tất cả</button><button data-v="flag">Nghi ngờ</button><button data-v="none">Không thấy logo</button><button data-v="ok">Đạt</button></div>
-    <div class="seg" data-name="view"><button data-v="zoom" class="on">Xem cận vùng logo</button><button data-v="full">Xem cả ảnh</button></div>
-  </div>
-  <div class="muted small" id="resultsHint" style="margin:4px 0 8px">Bấm vào ảnh bất kỳ để xem lớn và so sánh trước/sau.</div>
-  <div id="results" class="results"></div>
-</section>
+ </div></section>
 
 <!-- ============ XEM LỚN / SO SÁNH ============ -->
 <div id="viewer" class="viewer hidden" aria-modal="true" role="dialog">
@@ -232,7 +252,7 @@
       <div class="muted small" id="edMsg"></div>
     </aside>
     <div class="stage" id="stage">
-      <div class="empty" id="edEmpty">Mở một ảnh, hoặc bấm <b>Sửa tay</b> ở ảnh nghi ngờ trong tab Xóa hàng loạt.</div>
+      <div class="empty" id="edEmpty"><span>Mở một ảnh, hoặc bấm <b>Sửa tay</b> ở ảnh nghi ngờ trong tab Xóa hàng loạt.</span></div>
       <div class="canvas-holder" id="canvasHolder">
         <canvas id="edCanvas"></canvas>
         <canvas id="edOverlay"></canvas>

@@ -38,6 +38,13 @@ nhận diện đúng **8/8**, vùng logo từ **21.7 dB → 39.8 dB PSNR** (≥ 
 4. Sau ~1 phút có link: `https://<tên-tài-khoản>.github.io/xoa-logo/` — mở trên mọi thiết bị.
    Trên Chrome/Edge bấm biểu tượng "Cài đặt ứng dụng" ở thanh địa chỉ để dùng như phần mềm, chạy được cả khi mất mạng.
 
+## Giao diện
+
+- **Sáng / Tối**: nút ☀ / ☾ ở góc trên phải (mặc định Tối, web nhớ lựa chọn). Màn hình xem lớn luôn nền tối để nhìn ảnh chuẩn màu.
+- **Xóa hàng loạt**: cài đặt nằm ở **thanh bên trái** (bấm *Thu gọn «* để còn dải hẹp ⚙, bấm ⚙ để mở lại); bên phải là ô thả ảnh, **bảng tiến độ** (đang xử lý mấy/bao nhiêu, %, đã chạy, còn khoảng bao lâu, giây/ảnh) và các ô đếm **✓ Đạt · ⚠ Nghi ngờ · ○ Không thấy logo** — bấm ô đếm để lọc nhanh. Thanh trượt ▫—◻ chỉnh **cỡ ảnh xem trước**.
+- **Điện thoại**: các tab nằm thành hàng dưới thanh trên, cài đặt thu thành 1 dòng tóm tắt bấm để mở, nút to dễ bấm.
+- **Tên / logo thương hiệu**: sửa `BRAND` trong `js/config.js` — `name` là tên web; muốn dùng logo riêng thì chép file ảnh vuông (PNG/SVG) vào thư mục web và ghi tên file vào `logo` (để trống = biểu tượng ◆).
+
 ## Quy trình hằng ngày
 
 1. **Tab 1 – Thư viện logo → + Dạy logo mới**: thả 8–30 ảnh có cùng logo, khoanh logo trên ảnh đầu → *Bắt đầu học* → xem thử → bỏ tích ảnh căn sai → *Lưu*.
