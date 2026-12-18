@@ -15,7 +15,8 @@ function ruleText(m) {
   return `<div class="small learned">📐 Đã học quy luật vị trí → tự xóa được cả cỡ ảnh chưa gặp <span class="muted">(${txt})</span></div>`
     + (r.outlier ? `<div class="small warn">⚠ Vị trí đã nhớ cho cỡ ${r.outlier} lệch hẳn quy luật (có thể do lần khoanh tay nhầm chỗ) — web đang dùng quy luật thay cho vị trí này. <button class="btn sm ghost clr-outlier" data-k="${r.outlier}">quên riêng cỡ ${r.outlier}</button></div>` : '');
 }
-import { loadLama, lamaInpaint, lamaInpaintTiles, lamaReady, TILE } from './lama.js';
+import { loadLama, lamaInpaint, lamaReady } from './lama.js';
+import { Pool, aiStat, nThreads, poolSize } from './pool.js';
 import { encodePng, copyMeta, isPng } from './fileio.js';
 import { learnFromBrush, learnFromRegion, learnReject, learnAnchors, learnApprove, undoLast, canUndo, statsText } from './feedback.js';
 
@@ -71,72 +72,8 @@ function showTab(name) {
   if (name === 'editor') setTimeout(fitEditor, 0);
 }
 
-// ---------- Worker pool ----------
-class Pool {
-  constructor(n) {
-    this.workers = []; this.idle = []; this.queue = [];
-    for (let i = 0; i < n; i++) {
-      const w = new Worker('js/worker.js', { type: 'module' });
-      w.onmessage = (e) => this.done(w, e.data);
-      w.onerror = (e) => { const j = w.job; w.job = null; this.idle.push(w); j?.rej(new Error(e.message || 'Lỗi worker')); this.pump(); };
-      this.workers.push(w); this.idle.push(w);
-    }
-  }
-  setModels(models) { for (const w of this.workers) w.postMessage({ type: 'models', models }); }
-  run(msg, transfer = []) { return new Promise((res, rej) => { this.queue.push({ msg, transfer, res, rej }); this.pump(); }); }
-  pump() {
-    while (this.idle.length && this.queue.length) {
-      const w = this.idle.pop(), j = this.queue.shift();
-      w.job = j; w.postMessage(j.msg, j.transfer);
-    }
-  }
-  done(w, d) {
-    if (d.type === 'ready') return;
-    // worker nhờ AI (LaMa, chạy ở trang chính) vẽ lại 1 vùng huy hiệu, rồi tự làm tiếp
-    if (d.type === 'ai') {
-      aiRedraw(d).then((buf) => w.postMessage({ type: 'ai-done', key: d.key, buf }, buf ? [buf] : []));
-      return;
-    }
-    const j = w.job; w.job = null; this.idle.push(w);
-    if (j) { if (d.type === 'error') j.rej(new Error(d.error)); else j.res(d); }
-    this.pump();
-  }
-}
-// AI LaMa vẽ lại vùng huy hiệu: lần lượt từng vùng (1 mô hình dùng chung), mỗi vùng chỉ là 1 mảnh nhỏ quanh huy hiệu
-// Hàng đợi: mảnh nhỏ (≤256px) được GHÉP 4 MẢNH / 1 LẦN CHẠY (nhanh ~4 lần); mảnh lớn chạy riêng.
-let aiCount = 0, aiBusy = false;
-const aiQ = [];
-function aiRedraw(d) {
-  return new Promise((res) => { aiQ.push({ d, res }); aiPump(); });
-}
-async function aiPump() {
-  if (aiBusy || !aiQ.length) return;
-  aiBusy = true;
-  try {
-    // chờ rất ngắn để các luồng khác kịp gửi mảnh → ghép đủ 4
-    if (aiQ.length < 4) await new Promise((r) => setTimeout(r, 300));
-    const first = aiQ[0];
-    let jobs;
-    if (first.d.w <= TILE && first.d.h <= TILE) {
-      jobs = []; for (let i = 0; i < aiQ.length && jobs.length < 4;) { const q = aiQ[i]; if (q.d.w <= TILE && q.d.h <= TILE) { jobs.push(q); aiQ.splice(i, 1); } else i++; }
-    } else jobs = [aiQ.shift()];
-    try {
-      if (!lamaReady()) throw new Error('AI chưa sẵn sàng');
-      const tiles = jobs.map((q) => ({ rgba: new Uint8ClampedArray(q.d.buf), mask: new Uint8Array(q.d.mask), w: q.d.w, h: q.d.h }));
-      const t0 = performance.now();
-      if (jobs.length === 1 && (jobs[0].d.w > TILE || jobs[0].d.h > TILE)) await lamaInpaint(tiles[0].rgba, tiles[0].w, tiles[0].h, tiles[0].mask);
-      else await lamaInpaintTiles(tiles);
-      aiCount += jobs.length;
-      (self.__aiLog ||= []).push(`${jobs.length}×${jobs.map((q) => q.d.w + 'x' + q.d.h).join(',')} ${Math.round(performance.now() - t0)}ms`);
-      jobs.forEach((q, i) => q.res(tiles[i].rgba.buffer));
-    } catch (err) {
-      console.warn('AI vẽ lại lỗi, giữ kết quả chép texture', err);
-      jobs.forEach((q) => q.res(null));
-    }
-  } finally { aiBusy = false; if (aiQ.length) aiPump(); }
-}
-const nThreads = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1));
-const pool = new Pool(nThreads);
+// ---------- Worker pool (js/pool.js) ----------
+const pool = new Pool(poolSize);
 $('#appStatus').textContent = `${nThreads} luồng xử lý · chạy offline trên máy`;
 
 function modelsForWorker() {
@@ -690,7 +627,7 @@ async function runBatch() {
       toast('Không tải được AI vẽ lại (' + err.message + ') — lần này dùng cách chép texture', 6000);
     }
   }
-  aiCount = 0;
+  aiStat.count = 0;
   const todo = state.results.filter((r) => r.status === 'wait');
   let done = 0; const t0 = performance.now();
   $('#runBar').classList.add('running'); $('#runBar').classList.remove('done');
@@ -698,7 +635,7 @@ async function runBatch() {
     $('#batchBar').style.width = (done / todo.length * 100).toFixed(1) + '%';
     const el = (performance.now() - t0) / 1000;
     $('#progTitle').textContent = `Đang xóa logo… ${done}/${todo.length} ảnh (${Math.round(done / todo.length * 100)}%)`;
-    $('#batchStat').textContent = `đã chạy ${fmtDur(el)}` + (done ? ` · còn khoảng ${fmtDur(el / done * (todo.length - done))} · ${(el / done).toFixed(1)} giây/ảnh` : '') + (aiCount ? ` · 🤖 AI vẽ lại ${aiCount} vùng` : '');
+    $('#batchStat').textContent = `đã chạy ${fmtDur(el)}` + (done ? ` · còn khoảng ${fmtDur(el / done * (todo.length - done))} · ${(el / done).toFixed(1)} giây/ảnh` : '') + (aiStat.count ? ` · 🤖 AI vẽ lại ${aiStat.count} vùng` : '');
     renderCounts();
   };
   upd();
@@ -718,10 +655,10 @@ async function runBatch() {
     done++; upd(); renderOne(r);
   };
   // giới hạn số ảnh nạp vào bộ nhớ cùng lúc
-  await Promise.all(Array.from({ length: nThreads + 1 }, async () => { while (next < todo.length) await one(todo[next++]); }));
+  await Promise.all(Array.from({ length: poolSize + 1 }, async () => { while (next < todo.length) await one(todo[next++]); }));
   state.running = false; updateRunBtn();
   $('#runBar').classList.remove('running');
-  { const el = (performance.now() - t0) / 1000; renderCounts(); $('#batchStat').textContent = `${todo.length} ảnh trong ${fmtDur(el)} · ${(el / Math.max(1, todo.length)).toFixed(1)} giây/ảnh` + (aiCount ? ` · 🤖 AI vẽ lại ${aiCount} vùng` : ''); }
+  { const el = (performance.now() - t0) / 1000; renderCounts(); $('#batchStat').textContent = `${todo.length} ảnh trong ${fmtDur(el)} · ${(el / Math.max(1, todo.length)).toFixed(1)} giây/ảnh` + (aiStat.count ? ` · 🤖 AI vẽ lại ${aiStat.count} vùng` : ''); }
   // tự học vị trí cố định từ những ảnh khớp rất rõ (ảnh cùng cỡ lần sau xoá đúng chỗ, kể cả khi logo chìm)
   // mỗi lần chạy là 1 lần học: nhớ vị trí cỡ ảnh mới + tinh chỉnh vị trí đã nhớ từ các ảnh khớp rõ
   let learned = 0, refined = 0;
@@ -799,7 +736,7 @@ function renderOne(r, fresh) {
     <div class="meta">
       <span class="name" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</span>${statusBadge(r)}
       <div class="row gap" style="width:100%">
-        <span class="muted small" style="flex:1">${sc}${r.ms ? ` · ${(r.ms / 1000).toFixed(1)}s` : ''}${r.quality ? `<br><span title="Chỉ vùng logo bị thay đổi; phần còn lại, kích thước, màu (ICC), EXIF, DPI giữ như file gốc">🔒 giữ nguyên ảnh gốc · chỉ đổi ${r.quality.changedPct < 0.01 ? '<0.01' : r.quality.changedPct}% (vùng logo)</span>${r.quality.notes.length ? ` <span class="warn">⚠ ${r.quality.notes.join(', ')}</span>` : ''}` : ''}</span>
+        <span class="muted small" style="flex:1">${sc}${r.ms ? ` · ${(r.ms / 1000).toFixed(1)}s` : ''}${r.quality ? `<br><span title="Chỉ vùng logo bị thay đổi; phần còn lại, kích thước, màu (ICC), EXIF, DPI giữ như file gốc">${r.quality.changedPct === 0 ? '🔒 đúng file gốc từng byte (không đổi gì)' : `🔒 giữ nguyên ảnh gốc · chỉ đổi ${r.quality.changedPct < 0.01 ? '<0.01' : r.quality.changedPct}% (vùng logo)`}</span>${r.quality.notes.length ? ` <span class="warn">⚠ ${r.quality.notes.join(', ')}</span>` : ''}` : ''}</span>
         ${r.blob ? '<button class="btn sm dl">Tải</button><button class="btn sm ed">Sửa tay</button>' : ''}
       </div>
       ${r.instances?.length ? '<button class="btn sm ghost rej" title="Web sẽ học để bớt nhận nhầm">✗ Không có logo ở đây</button>' : ''}

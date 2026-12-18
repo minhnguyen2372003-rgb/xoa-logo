@@ -166,6 +166,7 @@ self.onmessage = async (e) => {
     }
     if (msg.type === 'process') {
       const t0 = performance.now();
+      const tm = {}; let tq = t0; const lap = (k) => { const n = performance.now(); tm[k] = Math.round(n - tq); tq = n; };
       const { cv, ctx, id } = await decode(msg.buf, msg.mime);
       const W = id.width, H = id.height;
       const before = new OffscreenCanvas(W, H);
@@ -174,7 +175,9 @@ self.onmessage = async (e) => {
       const st = { ...(msg.settings || {}) };
       if (st.ai) st.aiMask = new Uint8Array(W * H);
       const id0 = id.data.slice();
+      lap('decode');
       const inst = processImage(id.data, W, H, use, st);
+      lap('detect');
       let ai = false;
       if (st.ai && st.aiBoxes?.length) ai = await aiRefine(id.data, W, H, st.aiMask, st.aiBoxes, st.aiPat);
       // AI không chạy được → làm lại bước chép texture cho các huy hiệu đã lấp tạm
@@ -182,6 +185,7 @@ self.onmessage = async (e) => {
       // vết đã học quanh logo: có vết giống hình đã học không (để xem lại khi cần)
       const vb = (st.aiBoxes || []).filter((b) => b.verify && b.dbg?.length);
       if (vb.length && inst[0]) inst[0].halo = vb.map((b) => b.dbg[0]);
+      lap('ai');
       ctx.putImageData(id, 0, 0);
       const type = outType(msg.mime, msg.settings?.format);
       const orig = new Uint8Array(msg.buf);
@@ -189,8 +193,11 @@ self.onmessage = async (e) => {
       let changed = 0; const d0 = id0;
       for (let i = 0; i < W * H; i++) { const p = i * 4; if (d0[p] !== id.data[p] || d0[p + 1] !== id.data[p + 1] || d0[p + 2] !== id.data[p + 2] || d0[p + 3] !== id.data[p + 3]) changed++; }
       const quality = { changedPct: +(100 * changed / (W * H)).toFixed(3), notes: [] };
-      let blob;
-      if (type === 'image/png') {
+      let blob, outMime = type;
+      if (changed === 0) {
+        // không đổi điểm ảnh nào (không có logo) → trả lại ĐÚNG file gốc từng byte, không lưu lại lần nào
+        blob = new Blob([orig], { type: msg.mime }); outMime = msg.mime;
+      } else if (type === 'image/png') {
         // PNG: tự mã hoá từ đúng điểm ảnh gốc (không qua canvas), kèm hồ sơ màu/DPI/EXIF của file gốc
         blob = new Blob([await encodePng(id.data, W, H, isPng(orig) ? orig : null)], { type });
         const pi = pngInfo(orig); if (pi?.depth === 16) quality.notes.push('ảnh gốc 16-bit → lưu 8-bit');
@@ -198,6 +205,7 @@ self.onmessage = async (e) => {
         const b = await cv.convertToBlob({ type, quality: msg.settings?.quality ?? 1 });
         blob = new Blob([copyMeta(orig, new Uint8Array(await b.arrayBuffer()), W, H)], { type });
       }
+      lap('encode');
       let zoomBox = null;
       if (inst.length) {
         const b = inst[0].box, p = Math.round(Math.max(b.w, b.h) * 0.25);
@@ -205,11 +213,11 @@ self.onmessage = async (e) => {
         zoomBox.w = Math.min(W, b.x + b.w + p) - zoomBox.x; zoomBox.h = Math.min(H, b.y + b.h + p) - zoomBox.y;
       }
       const res = {
-        type: 'done', id: msg.id, blob, mime: type, W, H, instances: inst, ai, quality,
+        type: 'done', id: msg.id, blob, mime: outMime, W, H, instances: inst, ai, quality, tm,
         tBefore: await thumb(before, 360), tAfter: await thumb(cv, 360),
         zBefore: zoomBox ? await thumb(before, 480, zoomBox) : null,
         zAfter: zoomBox ? await thumb(cv, 480, zoomBox) : null,
-        ms: Math.round(performance.now() - t0),
+        ms: (lap('thumb'), Math.round(performance.now() - t0)),
       };
       self.postMessage(res);
       return;

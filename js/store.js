@@ -30,7 +30,7 @@ export const deleteLogo = (id) => tx('readwrite', (s) => s.delete(id));
 // Thư viện đóng gói trong web (library/library.json) — mọi thiết bị mở web đều có sẵn
 export async function bundledLogos() {
   try {
-    const r = await fetch('library/library.json', { cache: 'no-cache' });
+    const r = await fetch(new URL('../library/library.json', import.meta.url), { cache: 'no-cache' });
     if (!r.ok) return [];
     const j = await r.json();
     return (j.logos || []).map((m) => ({ ...m, source: 'web' }));

@@ -10,7 +10,9 @@ const SIZE = 512;
 let session = null, loading = null, backend = '';
 export const lamaBackend = () => backend;
 
-function loadScript(src) {
+// chạy được cả trong luồng nền (worker không có document): tải mã rồi chạy trực tiếp
+async function loadScript(src) {
+  if (typeof document === 'undefined') { const r = await fetch(src); if (!r.ok) throw new Error('Không tải được ' + src); (0, eval)(await r.text() + '\n;if (typeof ort !== "undefined") self.ort = ort;'); return; }
   return new Promise((res, rej) => {
     const s = document.createElement('script');
     s.src = src; s.onload = res; s.onerror = () => rej(new Error('Không tải được ' + src));
@@ -54,7 +56,7 @@ export async function loadLama(url = DEFAULT_MODEL_URL, onProgress) {
     const cores = navigator.hardwareConcurrency || 2;
     self.ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(cores - 1, Number(self.__lamaThreads) || 8)) : 1;
     // chạy trong luồng nền riêng → trang không bị đứng khi AI đang vẽ
-    self.ort.env.wasm.proxy = !!self.crossOriginIsolated;
+    self.ort.env.wasm.proxy = !!self.crossOriginIsolated && typeof document !== 'undefined';
     const buf = await fetchCached(url, onProgress);
     onProgress?.(1, 'Đang khởi động mô hình…');
     session = await self.ort.InferenceSession.create(buf, { executionProviders: ['wasm'] });
