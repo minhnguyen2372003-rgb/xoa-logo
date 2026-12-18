@@ -1,5 +1,5 @@
 // sw.js - cho phép mở web khi mất mạng và cài như ứng dụng
-const V = 'xoa-logo-v25';
+const V = 'xoa-logo-v26';
 const SHELL = ['./', 'index.html', 'css/style.css', 'css/fonts.css', 'fonts/bevietnampro-400-latin.woff2', 'fonts/bevietnampro-400-vietnamese.woff2', 'fonts/bevietnampro-500-latin.woff2', 'fonts/bevietnampro-500-vietnamese.woff2', 'fonts/bevietnampro-600-latin.woff2', 'fonts/bevietnampro-600-vietnamese.woff2', 'fonts/bevietnampro-700-latin.woff2', 'fonts/bevietnampro-700-vietnamese.woff2', 'fonts/playfairdisplay-500-800-latin.woff2', 'fonts/playfairdisplay-500-800-vietnamese.woff2', 'js/app.js', 'js/imageops.js', 'js/learn.js', 'js/store.js', 'js/lama.js', 'js/worker.js', 'js/feedback.js', 'js/fileio.js', 'js/config.js', 'js/pool.js', 'js/lama-worker.js', 'library/library.json', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

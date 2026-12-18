@@ -1193,10 +1193,20 @@ function setupDrop(el, cb) {
 
 // ---------- Khởi động ----------
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
-  // lần đầu mở web: service worker vừa nhận quyền → tải lại 1 lần để bật chế độ AI nhiều luồng (chỉ khi chưa làm gì)
+  const hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    // quay lại tab web → hỏi xem có bản mới không
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!self.crossOriginIsolated && !state.results.length && !sessionStorage.getItem('coiReload')) { sessionStorage.setItem('coiReload', '1'); location.reload(); }
+    // lần đầu mở web: service worker vừa nhận quyền → tải lại 1 lần để bật chế độ AI nhiều luồng (chỉ khi chưa làm gì)
+    if (!hadSW) {
+      if (!self.crossOriginIsolated && !state.results.length && !sessionStorage.getItem('coiReload')) { sessionStorage.setItem('coiReload', '1'); location.reload(); }
+      return;
+    }
+    // CÓ BẢN MỚI (máy chủ vừa cập nhật web): đang rảnh → tự tải lại; đang làm dở → nhắc, không làm mất ảnh
+    if (!state.running && !state.results.length && $('#viewer').classList.contains('hidden')) location.reload();
+    else toast('🆕 Web có bản mới — xong việc thì tải lại trang (F5) để dùng bản mới', 15000);
   });
 }
 // ---------- Giao diện: thương hiệu + Sáng/Tối ----------
