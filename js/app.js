@@ -1256,7 +1256,7 @@ function setupDrop(el, cb) {
 
 // ---------- Khởi động ----------
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   // lần đầu mở web: service worker vừa nhận quyền → tải lại 1 lần để bật chế độ AI nhiều luồng (chỉ khi chưa làm gì)
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!self.crossOriginIsolated && !state.results.length && !sessionStorage.getItem('coiReload')) { sessionStorage.setItem('coiReload', '1'); location.reload(); }
